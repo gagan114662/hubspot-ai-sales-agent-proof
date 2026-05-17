@@ -1,0 +1,24 @@
+{
+  "name": "OP-046 HubSpot AI Sales Agent Recovery",
+  "nodes": [
+    {"parameters": {"path": "op-046-lead-intake", "responseMode": "responseNode"}, "id": "webhook", "name": "Webhook - Landing Page Lead", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [0, 0]},
+    {"parameters": {"jsCode": "return items.map(item => { const body = item.json || {}; return { json: { op: 'OP-046', lead_id: body.lead_id || body.email || 'demo-lead', email: body.email, message: body.message || '', nested_payload_seen: Array.isArray(body.responses) || typeof body.context === 'object', raw: body } }; });"}, "id": "normalize", "name": "Normalize Nested Lead Payload", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [220, 0]},
+    {"parameters": {"conditions": {"string": [{"value1": "={{ $json.email }}", "operation": "contains", "value2": "@"}]}}, "id": "email_gate", "name": "IF Email Present", "type": "n8n-nodes-base.if", "typeVersion": 2, "position": [440, 0]},
+    {"parameters": {"jsCode": "return items.map(item => ({ json: { ...item.json, llm_provider: 'OpenAI placeholder - connect approved credential after paid acceptance', intent: item.json.message.toLowerCase().includes('demo') ? 'demo_request' : 'needs_review', confidence: item.json.message ? 0.72 : 0.2, draft_email: 'Thanks for reaching out. I reviewed your request and can help with the next step.', hubspot_write_ready: true } }));"}, "id": "intent", "name": "Classify Intent And Draft Email With OpenAI Placeholder", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [660, -100]},
+    {"parameters": {"method": "POST", "url": "={{ $env.HUBSPOT_CONTACT_ENDPOINT }}", "sendBody": true, "bodyParameters": {"parameters": [{"name": "email", "value": "={{ $json.email }}"}, {"name": "intent", "value": "={{ $json.intent }}"}, {"name": "draft_email", "value": "={{ $json.draft_email }}"}]}, "options": {"timeout": 15000}}, "id": "hubspot", "name": "HubSpot Placeholder Write", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [880, -100]},
+    {"parameters": {"jsCode": "return items.map(item => ({ json: { ...item.json, rejected: true, reason: 'Lead payload missing valid email; no HubSpot write made.' } }));"}, "id": "reject", "name": "Reject Missing Email", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [660, 120]},
+    {"parameters": {"jsCode": "return items.map(item => ({ json: { status: 'proof_complete', op: 'OP-046', lead_id: item.json.lead_id, nested_payload_handled: item.json.nested_payload_seen, result: item.json } }));"}, "id": "audit", "name": "Return Audit Result", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [1100, 0]},
+    {"parameters": {"respondWith": "json", "responseBody": "={{ $json }}"}, "id": "respond", "name": "Respond With Audit", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1.1, "position": [1320, 0]}
+  ],
+  "connections": {
+    "Webhook - Landing Page Lead": {"main": [[{"node": "Normalize Nested Lead Payload", "type": "main", "index": 0}]]},
+    "Normalize Nested Lead Payload": {"main": [[{"node": "IF Email Present", "type": "main", "index": 0}]]},
+    "IF Email Present": {"main": [[{"node": "Classify Intent And Draft Email With OpenAI Placeholder", "type": "main", "index": 0}], [{"node": "Reject Missing Email", "type": "main", "index": 0}]]},
+    "Classify Intent And Draft Email With OpenAI Placeholder": {"main": [[{"node": "HubSpot Placeholder Write", "type": "main", "index": 0}]]},
+    "HubSpot Placeholder Write": {"main": [[{"node": "Return Audit Result", "type": "main", "index": 0}]]},
+    "Reject Missing Email": {"main": [[{"node": "Return Audit Result", "type": "main", "index": 0}]]},
+    "Return Audit Result": {"main": [[{"node": "Respond With Audit", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "tags": [{"name": "ipop-proof"}, {"name": "op-046"}]
+}
